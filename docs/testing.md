@@ -119,6 +119,11 @@ If verification fails, the test output says so. Security software that inspects 
 | `TestIntegration_DomainsGet` | `Domains().Get` returns the same domain that `List` reports for its ID |
 | `TestIntegration_DomainsGetUnknown` | An unknown ID returns `ErrNotFound` |
 | `TestIntegration_DomainsListNoPermission` | A key without `sysDomainGet` gets a `*MethodError` matching `ErrForbidden` from `Domains().List` |
+| `TestIntegration_AccountProbe` | Records the `x:Account/get` response fields and the JSON type of each account field, plus account type values and `name`/`emailAddress`/`domainId` relations as counts. Logs names of fields only, never values |
+| `TestIntegration_AccountsList` | `Accounts().List` returns at least one account with an ID, name, email address, and domain ID. The test server must hold an account. Logs the count and type counts only |
+| `TestIntegration_AccountsGet` | `Accounts().Get` returns the same account that `List` reports for its ID |
+| `TestIntegration_AccountsGetUnknown` | An unknown ID returns `ErrNotFound` |
+| `TestIntegration_AccountsListNoPermission` | A key without `sysAccountGet` gets a `*MethodError` matching `ErrForbidden` from `Accounts().List` |
 | `TestIntegration_DomainFieldProbe` | Records which documented `Domain` properties the server returns. Logs names only and never fails for a missing property |
 | `TestIntegration_DomainValueTypes` | Records the JSON type of each documented `Domain` property across every domain: null, boolean, string (and whether it is an RFC 3339 timestamp), array, or object (with its `@type` tag if it has one). Logs types and counts, never values |
 

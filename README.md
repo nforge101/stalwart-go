@@ -32,7 +32,7 @@ This repository is a public open-source project under the [NForge101](https://gi
 | Optional REST wrapper | Planned (later milestone) |
 | Tagged release | Not yet |
 
-No management operations are available yet. See [docs/implementation-progress.md](docs/implementation-progress.md) for the current milestone and slice.
+Implemented operations are listed under "Supported operations" below. See [docs/implementation-progress.md](docs/implementation-progress.md) for the current milestone and slice.
 
 ## Requirements
 
@@ -95,10 +95,11 @@ The example makes no network request and performs no management operation.
 | Client construction, bearer API-key authentication | Implemented |
 | Domains: list and get by ID (read-only) | Implemented and verified against Stalwart 1.0.1 (see [docs/stalwart-api-validation.md](docs/stalwart-api-validation.md)) |
 | Domains: create, update, delete | Implemented and verified against Stalwart 1.0.1. Delete removes a domain's automatic DKIM signature first (see [docs/stalwart-api-validation.md](docs/stalwart-api-validation.md)) |
-| Accounts and mailboxes | Planned (Milestone 4) |
+| Accounts: list and get by ID (read-only) | Implemented and verified against Stalwart 1.0.1. Credential material is never requested (see [docs/stalwart-api-validation.md](docs/stalwart-api-validation.md)) |
+| Accounts: create, update, delete; mailboxes | Planned (Milestone 4, later slices) |
 | Aliases | Planned (Milestone 5) |
 
-A read-only example lists domains: [`examples/domains`](examples/domains/main.go). It uses the same environment variables as the basic example, and the API key needs `sysDomainGet`.
+A read-only example lists domains: [`examples/domains`](examples/domains/main.go). It uses the same environment variables as the basic example, and the API key needs `sysDomainGet`. A second read-only example lists accounts: [`examples/accounts`](examples/accounts/main.go); its API key needs `sysAccountGet` ("Accounts Management: Get accounts").
 
 ## Security
 
