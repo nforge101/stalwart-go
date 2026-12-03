@@ -27,7 +27,8 @@ Evidence is sanitized. It never contains hostnames, account or domain identifier
 | Basic authentication | Not validated |
 | `x:Domain/query`, aliases | Not validated (later milestones) |
 | `x:Account/get` (read-only) | Verified (M4-S1) |
-| `x:Mailbox/get` | Unknown method on v1.0.1 (M4-S1) |
+| `x:Mailbox/get` | Unknown method on v1.0.1 (M4-S1). This is the wrong name: standard JMAP Mail uses `Mailbox/get` (RFC 8621), not yet probed; see M4-S5 |
+| `Accounts().List`, `Accounts().Get` (exported reads) | Verified (M4-S2) |
 
 ## Verified details
 
@@ -132,7 +133,7 @@ The SDK's `Domains().List` and `Domains().Get` send these requests. The integrat
 
 A field probe (`TestIntegration_DomainFieldProbe`) requests the other documented `Domain` properties and logs which the server returns. Only the field names are recorded. On the test server, the probe returned all 12 candidate properties for the first domain: `aliases`, `allowRelaying`, `catchAllAddress`, `certificateManagement`, `createdAt`, `description`, `dkimManagement`, `dnsManagement`, `enable`, `reportAddressUri`, `subAddressing`, and `name`. The probe checks key presence only, not values or value types, and it checked one domain. A field is added to the SDK only after its value type is checked across all domains.
 
-## Domain write operations (M3-S3, partly verified)
+## Domain write operations (M3-S3)
 
 Observed with `x:Domain/set` on v1.0.1, using a write key with `sysDomainCreate`, `sysDomainUpdate`, and `sysDomainDestroy`, on disposable subdomains of a domain that already existed on the test server.
 
@@ -153,9 +154,9 @@ Observed with `x:Domain/set` on v1.0.1, using a write key with `sysDomainCreate`
 
 Domain IDs on the test server are a single lowercase letter. Other objects have longer IDs. The SDK must not assume an ID's length or character set.
 
-### Exported write operations (M3-S3, pending verification)
+### Exported write operations (M3-S3)
 
-The exported `Domains().Create`, `Update`, and `Delete` are implemented, with unit tests against a local server. They are not yet verified against Stalwart 1.0.1:
+The exported `Domains().Create`, `Update`, and `Delete` are implemented, with unit tests against a local server, and verified against Stalwart 1.0.1:
 
 - `Delete` removes a linked `DkimSignature` with `x:DkimSignature/set` and a `destroy` call, then destroys the domain. Verified by `TestIntegration_DomainsWriteOperations` (2026-11-26). Without the "Signatures Management: Destroy signatures" permission, the server returns a method-level `forbidden` error ("You are not authorized to create, update or destroy objects of this type"), not an unknown-method error.
 - `Delete` refuses to remove any other linked type and returns a `*LinkedObjectsError` without removing anything. This is by design, so no test on the server is needed to confirm the refusal itself.
@@ -204,7 +205,16 @@ Observed with `x:Account/get` on v1.0.1, using a read key with the account read 
 | `encryptionAtRest` | Object with `@type` `Disabled` |
 | `memberGroupIds`, `quotas`, `aliases` | Empty objects on the accounts that were probed |
 
-`x:Mailbox/get` answers with the method error `unknownMethod`. The management API does not expose mailboxes under that name, so mailbox support (M4-S5) stays deferred until another source is found.
+`x:Mailbox/get` answers with the method error `unknownMethod`. In hindsight that name was wrong: the `x:` prefix belongs to Stalwart's management objects, while standard JMAP Mail (RFC 8621) uses `Mailbox/get` with no prefix, under the `urn:ietf:params:jmap:mail` capability that the session advertises. That method has not been probed yet. Mailbox access validation is M4-S5, and mailboxes remain an essential part of M4.
+
+### Exported account read operations (M4-S2)
+
+The exported `Accounts().List` and `Accounts().Get` are implemented, with unit tests against a local server, and verified against Stalwart 1.0.1 on 2026-12-03. `List` returned the server's 5 accounts (all type `User`), `Get` returned the same account `List` reported, an unknown ID returned `ErrNotFound`, and a key without `sysAccountGet` was denied with a method-level `forbidden`:
+
+- Both send `x:Account/get` with an explicit property list: `@type`, `name`, `emailAddress`, and `domainId`. The `credentials` property is never requested, so credential material never reaches the SDK. A unit test decodes the raw request body and fails if it asks for credentials.
+- `Account` exposes `ID`, `Type`, `Name`, `EmailAddress`, and `DomainID`, all verified string fields from the M4-S1 probe.
+- Accounts of every reported type are returned, including non-user accounts; callers filter on `Type` (gate G1). Only `User` accounts have been observed so far.
+- `Get` returns `ErrNotFound` for an unknown ID and validates the ID locally, like `Domains().Get`.
 
 ## Documented but not verified
 
@@ -219,7 +229,7 @@ None of these are used by the SDK until they are validated.
 ## Limits of this validation
 
 - One Stalwart version and one configuration were tested. Other versions are unsupported until validated.
-- Only read operations were exercised. No resource was created, changed, or deleted.
+- Domain write operations were exercised on disposable domains (M3-S3). Account writes, aliases, and mailboxes have not been exercised.
 - Basic authentication was not tested.
 
 ## Reproducing

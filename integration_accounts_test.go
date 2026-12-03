@@ -11,10 +11,6 @@ import (
 	"testing"
 )
 
-// accountGetMethod is the JMAP method that reads accounts. The M4-S1 probe
-// validates it before the SDK exposes it.
-const accountGetMethod = "x:Account/get"
-
 // mailboxGetMethod is a candidate method name for mailboxes. The M4-S1 probe
 // only records whether the server knows it; it does not assume the name is
 // right. An unknown-method answer is a valid finding.
@@ -69,6 +65,81 @@ func TestIntegration_MailboxProbe(t *testing.T) {
 	default:
 		failRequest(t, mailboxGetMethod, err)
 	}
+}
+
+// TestIntegration_AccountsList checks Accounts().List against the server.
+// The test server must hold at least one account.
+func TestIntegration_AccountsList(t *testing.T) {
+	c := newIntegrationClient(t, envTestAPIKey)
+
+	accounts, err := c.Accounts().List(testContext(t))
+	if err != nil {
+		failRequest(t, "Accounts().List", err)
+	}
+	if len(accounts) == 0 {
+		t.Fatal("the test server has no accounts; add one before running the integration tests")
+	}
+	types := map[string]int{}
+	for i, a := range accounts {
+		if a.ID == "" || a.Name == "" || a.EmailAddress == "" || a.DomainID == "" {
+			t.Errorf("account %d lacks an ID, name, email address, or domain ID", i)
+		}
+		types[a.Type]++
+	}
+	t.Logf("observed: Accounts().List returned %d account(s); types: %v", len(accounts), types)
+}
+
+// TestIntegration_AccountsGet checks that Accounts().Get returns the same
+// account that List reports for its ID.
+func TestIntegration_AccountsGet(t *testing.T) {
+	c := newIntegrationClient(t, envTestAPIKey)
+
+	accounts, err := c.Accounts().List(testContext(t))
+	if err != nil {
+		failRequest(t, "Accounts().List", err)
+	}
+	if len(accounts) == 0 {
+		t.Fatal("the test server has no accounts; add one before running the integration tests")
+	}
+
+	want := accounts[0]
+	got, err := c.Accounts().Get(testContext(t), want.ID)
+	if err != nil {
+		failRequest(t, "Accounts().Get", err)
+	}
+	if got != want {
+		t.Errorf("Get returned a different account from List for the same ID")
+	}
+	t.Logf("observed: Accounts().Get returned the account that List reported; type %q", got.Type)
+}
+
+// TestIntegration_AccountsGetUnknown checks that an ID the server does not
+// have is reported as ErrNotFound, not as a transport or decoding error.
+func TestIntegration_AccountsGetUnknown(t *testing.T) {
+	c := newIntegrationClient(t, envTestAPIKey)
+
+	_, err := c.Accounts().Get(testContext(t), "integration-test-missing-account")
+	if !errors.Is(err, ErrNotFound) {
+		failRequest(t, "Accounts().Get with an unknown ID (want ErrNotFound)", err)
+	}
+	t.Logf("observed: unknown account ID reported as ErrNotFound")
+}
+
+// TestIntegration_AccountsListNoPermission checks that a key without
+// sysAccountGet cannot list accounts, and that the denial is a *MethodError
+// matching ErrForbidden.
+func TestIntegration_AccountsListNoPermission(t *testing.T) {
+	c := newIntegrationClient(t, envTestNoPermKey)
+
+	_, err := c.Accounts().List(testContext(t))
+	if err == nil {
+		t.Fatal("a key without sysAccountGet listed accounts")
+	}
+	var methodErr *MethodError
+	if !errors.As(err, &methodErr) || !errors.Is(err, ErrForbidden) {
+		failRequest(t, "Accounts().List with a no-permission key (want a forbidden *MethodError)", err)
+	}
+	t.Logf("observed: Accounts().List denied with method-level error of type %q", methodErr.Type)
 }
 
 // logFieldKinds logs, for each field that appears in any object, the JSON type

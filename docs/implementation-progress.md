@@ -8,13 +8,14 @@ Concise tracker for milestones and slices. Update at the end of each completed s
 
 ## Active slice
 
-**M4-S1 — Account validation (read-only)** (pending commit on `feat/account-read-operations`)
+**M4-S2 — Account read operations** (implemented and verified against Stalwart 1.0.1 on `feat/account-read-api`, pending commit)
 
-Scope: probe `x:Account/get` and the candidate mailbox method with a read-only key, and record the account shape before any SDK code. No public API change in this slice.
+Scope: exported `Accounts().List` and `Accounts().Get` over the `x:Account/get` contract recorded in M4-S1, with unit tests, read-only integration tests, and an example. The SDK requests only `@type`, `name`, `emailAddress`, and `domainId`; it never requests `credentials`. Accounts of every reported type are returned with `Account.Type` set, so callers can filter (gate G1, decided 2026-12-03).
 
-- **Probe results:** `x:Account/get` works with a read key that has the account read permission. It returned 5 accounts, all of type `User`. Each account's `name` is the local part, and `emailAddress` is `name@<domain>`. `x:Mailbox/get` is an unknown method on v1.0.1. Recorded in [stalwart-api-validation.md](stalwart-api-validation.md).
+- **M4-S1, validation (merged as PR #9, `1d7d6b0`):** `x:Account/get` works with a read key that has the account read permission ("Accounts Management: Get accounts"). It returned 5 accounts, all of type `User`. Each account's `name` is the local part, and `emailAddress` is `name@<domain>`. Recorded in [stalwart-api-validation.md](stalwart-api-validation.md).
+- **M4-S2, exported reads (this slice):** `Accounts().List(ctx)` and `Accounts().Get(ctx, id)` in `accounts.go`, `Account{ID, Type, Name, EmailAddress, DomainID}`, `ErrNotFound` for unknown IDs, unit tests, integration tests (`TestIntegration_AccountsList/Get/GetUnknown/ListNoPermission`), and `examples/accounts`. Verified against Stalwart 1.0.1 on 2026-12-03: all four integration tests pass (`List` returned the server's 5 accounts, all type `User`).
 
-M1 through M3 are complete (see the table below).
+M1 through M3, and M4-S1, are complete (see the table below). The full revised roadmap (adopted 2026-12-03, mailboxes essential and inside M4) is in the "Remaining slices" section below.
 
 ## Completed slices
 
@@ -28,6 +29,7 @@ M1 through M3 are complete (see the table below).
 | M3-S1 — JMAP helper and method errors | Squash-merged into `main` via PR #6 (`2980ea0`) | Internal `callJMAP` helper, exported `*MethodError` (`forbidden` matches `ErrForbidden`), unit tests for the envelope and both error types |
 | M3-S2 — Read operations | Squash-merged into `main` via PR #7 (`66f1319`) | `Domains().List` and `Domains().Get`, `Domain` with `ID` and `Name` only, `ErrNotFound`, `examples/domains`, field probe result recorded; all 9 integration tests pass against Stalwart 1.0.1 |
 | M3-S3 — Write operations | Squash-merged into `main` via PR #8 (`8dcc39d`) | `Domains().Create`, `Update`, and `Delete`, with DKIM removal on delete; write integration tests and the sweep test pass against Stalwart 1.0.1 |
+| M4-S1 — Account validation | Squash-merged into `main` via PR #9 (`1d7d6b0`) | Read-only probes for `x:Account/get` (5 `User` accounts; `name` is the local part) and the mailbox candidate method; account shape recorded |
 
 ## Architectural decisions
 
@@ -44,6 +46,7 @@ M1 through M3 are complete (see the table below).
 | Errors | `*APIError` for non-2xx responses (status and sanitized excerpt). `ErrUnauthorized` (401) and `ErrForbidden` (403) match via `errors.Is`. `ErrTransport` wraps send/receive failures, including timeouts and cancellation. `ErrDecode` wraps malformed success bodies. A 404 does not match any sentinel. Method-level JMAP errors inside an HTTP 200 are returned as `*MethodError`; its `Type` `forbidden` matches `ErrForbidden` |
 | Domain operations | Exposed as `client.Domains()`, returning a `DomainService` with `List(ctx)` and `Get(ctx, id)`. `Domain` has `ID` and `Name` only. `Get` returns `ErrNotFound` when the server reports the ID as missing; an HTTP 404 does not match it. Invalid IDs (empty, longer than 256 bytes, or containing non-ASCII or spaces) fail locally, without a request. Lists are not paginated, because Stalwart returns all domains at once |
 | Domain write operations | `Create(ctx, name)` validates the name locally (at least two dot-separated labels of letters, digits, or hyphens; 253 bytes at most). Stalwart's defaults apply, so the DKIM signature is created automatically. `Update(ctx, id, DomainPatch)` changes `description` and `enable` and rejects an empty patch locally. `Delete(ctx, id)` removes linked `DkimSignature` objects and then the domain; any other linked type stops it with `*LinkedObjectsError` and nothing is removed. `ErrAlreadyExists` (duplicate name), `ErrNotFound`, and `*RejectedError` (other refusals) are the error results |
+| Account read operations | Exposed as `client.Accounts()`, returning an `AccountService` with `List(ctx)` and `Get(ctx, id)`. `Account` has `ID`, `Type`, `Name`, `EmailAddress`, and `DomainID`. Requests ask only for `@type`, `name`, `emailAddress`, and `domainId`; the `credentials` property is never requested, returned, or logged. `Get` returns `ErrNotFound` for unknown IDs and validates IDs locally like `Domains().Get`. Accounts of every reported type are returned; callers filter on `Type` |
 | JMAP calls | One internal helper, `callJMAP`, sends one method call per request to `/jmap/` with call ID `c1` and both verified capabilities. Method-level `error` responses become `*MethodError`. Responses of unexpected shape wrap `ErrDecode`. Error text never includes server-supplied names or identifiers |
 | Response limits | Error bodies: 4 KiB read, 512 bytes kept. Success bodies: 16 MiB decode limit. Response bodies are always closed |
 | Concurrency | `Client` is immutable after construction and safe for concurrent use |
@@ -65,7 +68,7 @@ Verified against `stalwartlabs/stalwart:v1.0.1` (digest in [compatibility.md](co
 - An unissued key gets HTTP 401; a key without the sign-in permission gets HTTP 403; a signed-in key without the method permission gets HTTP 200 with a method-level `forbidden` error.
 - The session does not advertise `urn:stalwart:jmap`, yet using it in a request works.
 
-Verified (M3-S3): domain create, update, and destroy through `x:Domain/set`, and removal of a linked DKIM signature through `x:DkimSignature/set`. A domain with default settings cannot be destroyed until its DKIM signature is removed. Not verified: `x:Domain/query`, accounts, aliases, Basic auth, and any other Stalwart version.
+Verified (M3-S3): domain create, update, and destroy through `x:Domain/set`, and removal of a linked DKIM signature through `x:DkimSignature/set`. A domain with default settings cannot be destroyed until its DKIM signature is removed. Verified (M4-S1): the `x:Account/get` read probe. Verified (M4-S2): the exported `Accounts().List` and `Accounts().Get`, including `ErrNotFound` and the no-permission `forbidden`. Not verified: `x:Domain/query`, account writes, aliases, mailboxes, Basic auth, and any other Stalwart version.
 
 ## Test results and limitations
 
@@ -77,7 +80,7 @@ Recorded on Windows with Go **1.27.4**:
 | `go test -count=1 ./...` | Pass | Integration tests are excluded without the tag |
 | `go build ./...` | Pass | |
 | `gofmt` | Pass | Checked on LF-normalized copies. The working tree uses CRLF because `core.autocrlf=true` |
-| `go test -tags=integration` | Read-only tests pass against v1.0.1 (M3-S2): nine tests | Run manually against a local test server. Not run in CI. The M3-S3 write tests ran against v1.0.1 and pass (see [stalwart-api-validation.md](stalwart-api-validation.md)). They skip without the write guard (see [testing.md](testing.md)) |
+| `go test -tags=integration` | Read-only tests pass against v1.0.1 (M3-S2): nine tests | Run manually against a local test server. Not run in CI. The M3-S3 write tests ran against v1.0.1 and pass (see [stalwart-api-validation.md](stalwart-api-validation.md)). The M4-S1 account probes pass, and the M4-S2 exported account read tests pass (2026-12-03). They skip without the write guard (see [testing.md](testing.md)) |
 | `go test -race ./...` | Not run locally | Requires CGO and a C toolchain on this Windows host. Runs in CI on Linux |
 
 Test design notes:
@@ -91,12 +94,31 @@ Test design notes:
 ## Outstanding risks
 
 - Only one Stalwart version and configuration are validated. Compatibility with other versions is unknown.
-- Write operations are unvalidated. Domain create, update, and destroy need their own validation before they are exposed.
+- Account writes, aliases, and mailboxes are unvalidated. Each needs its own validation slice before it is exposed. The mailbox probe in M4-S1 tested `x:Mailbox/get`, which is not the standard JMAP Mail method name (`Mailbox/get`, RFC 8621); M4-S5 re-probes with the correct name.
 - Integration tests run manually and are not in CI. They need a dedicated test server and credentials that CI does not have.
 - `-race` has not been run locally on Windows. It runs only in CI until a C toolchain is installed.
 - Basic auth is intentionally absent until validated.
 - Consider adding `.gitattributes` (`* text=auto eol=lf`) so Windows contributors do not see CRLF-related `gofmt` noise.
 
-## Next planned slice
+## Remaining slices (revised plan, adopted 2026-12-03)
 
-After M3-S3, M4 (accounts and mailboxes) is next. Its plan is presented only once M3 is complete.
+Mailboxes are essential and stay inside M4. Each new API area gets a validation slice before exported code. Decision gates: G1 non-`User` accounts (decided in M4-S2: return with `Type` exposed), G2 account password rules (M4-S3), G3 mailbox access model (M4-S5), G4 alias shape (M5-S1), G5 first tag (M6-S3).
+
+| Slice | Scope | Branch |
+|-------|-------|--------|
+| M4-S3 — Account write validation | Probe `x:Account/set` on disposable accounts: required fields, password rules, duplicates, unknown IDs, delete blockers, permission labels | `feat/account-write-validation` |
+| M4-S4 — Account write operations | `Accounts().Create` (password never logged/returned), `Update`, `Delete`; sweep test extended to accounts | `feat/account-write-operations` |
+| M4-S5 — Mailbox access validation | Probe standard `Mailbox/get` (RFC 8621, no `x:`): session `accountId`, field types, admin-vs-owner access model (G3) | `feat/mailbox-access-validation` |
+| M4-S6 — Mailbox read operations | Mailbox `List/Get` in the shape G3 validates; metadata only, never message content | `feat/mailbox-read-operations` |
+| M4-S7 — Mailbox write validation | Disposable account: create/rename folder, duplicates, delete non-empty, protected roles | `feat/mailbox-write-validation` |
+| M4-S8 — Mailbox write operations | Exported mailbox create/rename/delete with mapped errors and cleanup | `feat/mailbox-write-operations` |
+| M5-S1 — Alias validation | Probe how aliases are exposed | `feat/alias-validation` |
+| M5-S2 — Alias operations | Exported alias operations in the shape S1 validates | `feat/alias-operations` |
+| M5-S3 — Provisioning example | Domain, account, mailbox, alias end to end, self-cleaning | `feat/provisioning-example` |
+| M6-S1 — API review | Public API consistency, error-model review, docs accuracy | `feat/public-api-review` |
+| M6-S2 — Consumer fixture & CI | Separate-module consumer; evaluate containerized-Stalwart integration tests in CI | `feat/consumer-fixture-ci` |
+| M6-S3 — First release | Changelog, compatibility sign-off, first tag (proposed `v0.1.0`, G5) | `chore/first-release` |
+| M7 — Optional REST API (post-release) | Design/caller auth, read routes, write routes + OpenAPI, hardening | `feat/rest-*` |
+| M8 — Distribution & operations (post-release) | Binary releases, Docker image, deployment/observability | `feat/binary-releases`, `feat/docker-image`, `feat/deployment-observability` |
+
+Next: M4-S3, after M4-S2 is merged. Its plan is presented for approval before implementation.
